@@ -51,4 +51,45 @@ describe("redactRequest", () => {
       "path.query.email"
     ]);
   });
+
+  test("redacts decoded form fields while keeping repeated keys in order", () => {
+    const result = redactRequest({
+      method: "POST",
+      path: "/events",
+      headers: { "Content-Type": "Application/X-WWW-Form-Urlencoded; charset=UTF-8" },
+      body: "tag=one&api%5Fkey=sample&contact=user%40example.test&tag=two&token=first&token=second"
+    });
+
+    expect(result.request.body).toBe(
+      "tag=one&api_key=%5BREDACTED%5D&contact=%5BREDACTED%5D&tag=two&token=%5BREDACTED%5D&token=%5BREDACTED%5D"
+    );
+    expect(result.redactions).toEqual([
+      { path: "body.form.api_key", reason: "sensitive-key" },
+      { path: "body.form.contact", reason: "value-pattern" },
+      { path: "body.form.token", reason: "sensitive-key" },
+      { path: "body.form.token", reason: "sensitive-key" }
+    ]);
+  });
+
+  test.each([
+    ["application/x-www-form-urlencoded", "tag=two%20words&flag&tag=one"],
+    ["text/plain", "token=part-of-a-sentence"]
+  ])("leaves unchanged %s bodies byte-for-byte intact", (type, body) => {
+    const result = redactRequest({ method: "POST", path: "/", headers: { "content-type": type }, body });
+
+    expect(result.request.body).toBe(body);
+    expect(result.redactions).toEqual([]);
+  });
+
+  test("keeps sensitive form field names out of both the body and redaction metadata", () => {
+    const result = redactRequest({
+      method: "POST",
+      path: "/",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "user%40example.test=on"
+    });
+
+    expect(result.request.body).toBe("[REDACTED]");
+    expect(result.redactions).toEqual([{ path: "body", reason: "value-pattern" }]);
+  });
 });

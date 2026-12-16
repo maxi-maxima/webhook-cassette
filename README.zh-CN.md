@@ -26,6 +26,8 @@ npm install -g webhook-cassette
 webhook-cassette record stripe.http --out cassettes/stripe.json --name stripe-demo
 ```
 
+对于 `application/x-www-form-urlencoded` 表单，`record` 会先解码字段，再按查询参数的规则遮盖敏感值，保留重复字段的顺序。如果字段名本身含有可识别的敏感值，工具会遮盖整个正文，避免字段名出现在报告中。录制只处理新输出，已有的 cassette 需要单独检查。
+
 检查已脱敏 cassette：
 
 ```bash

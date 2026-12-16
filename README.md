@@ -26,6 +26,8 @@ Record a raw webhook sample:
 webhook-cassette record stripe.http --out cassettes/stripe.json --name stripe-demo
 ```
 
+For `application/x-www-form-urlencoded` bodies, `record` checks decoded fields using the same rules as query parameters. It masks matching values and keeps repeated fields in order. If a field name itself contains a recognized sensitive value, the tool masks the whole body to keep that name out of reports. Review existing cassettes separately, since recording only sanitizes new output.
+
 Inspect the sanitized cassette:
 
 ```bash

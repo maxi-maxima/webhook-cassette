@@ -16,11 +16,28 @@ export function redactRequest(request: RecordedRequest): { request: RecordedRequ
       headers[key] = value;
     }
   }
-  const body = redactValue(request.body, "body", redactions);
+  const body = redactBody(request, redactions);
   return {
     request: { ...request, path, headers, body },
     redactions
   };
+}
+
+function redactBody({ headers, body }: RecordedRequest, redactions: Redaction[]): unknown {
+  const contentType = Object.entries(headers).find(([key]) => key.toLowerCase() === "content-type")?.[1];
+  if (typeof body !== "string" || contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/x-www-form-urlencoded") {
+    return redactValue(body, "body", redactions);
+  }
+
+  const fields = new URLSearchParams(body);
+  for (const key of fields.keys()) {
+    // Field names also appear in the inspection report.
+    if (isSensitiveValue(key)) {
+      redactions.push({ path: "body", reason: "value-pattern" });
+      return "[REDACTED]";
+    }
+  }
+  return redactParams(fields, "body.form", redactions) ?? body;
 }
 
 function redactPath(path: string, redactions: Redaction[]): string {
@@ -31,23 +48,26 @@ function redactPath(path: string, redactions: Redaction[]): string {
 
   const fragmentStart = path.indexOf("#", queryStart);
   const queryEnd = fragmentStart < 0 ? path.length : fragmentStart;
+  const query = new URLSearchParams(path.slice(queryStart + 1, queryEnd));
+  const sanitized = redactParams(query, "path.query", redactions);
+  return sanitized === undefined ? path : `${path.slice(0, queryStart + 1)}${sanitized}${path.slice(queryEnd)}`;
+}
+
+function redactParams(params: URLSearchParams, prefix: string, redactions: Redaction[]): string | undefined {
   const output = new URLSearchParams();
   let changed = false;
 
-  for (const [key, value] of new URLSearchParams(path.slice(queryStart + 1, queryEnd))) {
+  for (const [key, value] of params) {
     if (isSensitiveKey(key) || isSensitiveValue(value)) {
       output.append(key, "[REDACTED]");
-      redactions.push({ path: `path.query.${key}`, reason: reasonFor(key, value) });
+      redactions.push({ path: `${prefix}.${key}`, reason: reasonFor(key, value) });
       changed = true;
     } else {
       output.append(key, value);
     }
   }
 
-  if (!changed) {
-    return path;
-  }
-  return `${path.slice(0, queryStart)}?${output.toString()}${fragmentStart < 0 ? "" : path.slice(fragmentStart)}`;
+  return changed ? output.toString() : undefined;
 }
 
 function redactValue(value: unknown, path: string, redactions: Redaction[]): unknown {
